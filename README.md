@@ -67,6 +67,24 @@ npm run build
 NODE_ENV=production npm start
 ```
 
+### Deploy from GitHub
+
+This repository includes a production `Dockerfile` and supports standard `DATABASE_URL` PostgreSQL connection strings (with automatic SSL for remote hosts), so you can connect your GitHub repo directly to **Railway**, **Render**, **Fly.io**, or **Google Cloud Run**:
+
+1. **Create a PostgreSQL database** on your chosen host and copy its `DATABASE_URL`.
+2. **Create a new web service** connected to this GitHub repository (it will detect `Dockerfile` automatically).
+3. **Set environment variables** on the service:
+   - `NODE_ENV=production`
+   - `PORT=3000` (or use the port your host injects)
+   - `DATABASE_URL=<your PostgreSQL connection string>`
+4. **Push the database schema** once after creating the database:
+   ```bash
+   DATABASE_URL="<your PostgreSQL connection string>" npm run db:push
+   ```
+5. **Authorize your deployed domain for Google Sign-In:** In **Firebase Console → Authentication → Settings → Authorized domains**, add your new live hostname (for example `your-app.onrender.com` or `your-app.up.railway.app`).
+
+The server exposes a health check endpoint at `GET /api/health`.
+
 ### Scripts
 
 - `npm run dev` — Start development server (Express + Vite middleware on port 3000)
