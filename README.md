@@ -1,11 +1,81 @@
-<div align="center">
+# Meridian Retail ERP
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+An integrated sales, POS, inventory, supplier, procurement, goods receiving, and operational reporting system for small and medium-sized retail businesses.
 
-  <h1>Built with AI Studio</h2>
+## Modules
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Users & Roles** — Firebase Authentication (Google Sign-In), five built-in retail roles (`Administrator`, `Manager`, `Cashier`, `Storekeeper`, `Procurement officer`), user activation/deactivation, workspace settings, and read-only audit log.
+- **Products & Categories** — Unique SKU/barcode codes, pricing controls, reorder thresholds, CSV import/export, and soft deactivation.
+- **Sales & POS** — Fast lookup/cart checkout, configurable tax & discount limits, idempotent transaction posting, printable receipts, returns/refunds, and daily cash sessions with variance tracking.
+- **Inventory** — Immutable `stock_movements` ledger, live balance calculation, low-stock reorder alerts, physical stock counts, and approval-gated adjustments.
+- **Suppliers** — Supplier directory, lead times, active/inactive status, and order/receiving history.
+- **Procurement** — Purchase requests (PR) and purchase orders (PO) with status workflow enforcement and separation of duties (requesters cannot approve their own requests).
+- **Goods Receiving** — Goods received notes (GRN) linked to approved POs, tracking delivered, accepted, and rejected quantities with duplicate-post protection.
+- **Reports & Dashboard** — Role-scoped KPIs plus seven operational reports (sales, best sellers, current/low stock, valuation, purchases, supplier OTIF, and gross profit) with CSV export and print views.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Tech Stack
 
-</div>
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, Lucide React
+- **Backend:** Express, TypeScript (`tsx`), Zod validation
+- **Database:** PostgreSQL with Drizzle ORM (23 relational tables)
+- **Authentication:** Firebase Authentication (client SDK) & Firebase Admin SDK (server token verification)
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 20+
+- A PostgreSQL database (version 14+)
+- A Firebase project with Google Sign-In enabled
+
+### Environment Variables
+
+Copy `.env.example` to `.env` and fill in your PostgreSQL connection values:
+
+```bash
+cp .env.example .env
+```
+
+Required variables:
+
+| Variable | Description |
+| --- | --- |
+| `PORT` | HTTP server port (defaults to `3000`) |
+| `SQL_HOST` | PostgreSQL host |
+| `SQL_DB_NAME` | PostgreSQL database name |
+| `SQL_USER` | Application database user |
+| `SQL_PASSWORD` | Application database password |
+| `SQL_ADMIN_USER` | Admin user for schema pushes (`db:push`) |
+| `SQL_ADMIN_PASSWORD` | Admin password for schema pushes (`db:push`) |
+
+Update `firebase-applet-config.json` with your own Firebase Web App configuration if deploying outside AI Studio.
+
+### Install, Push Schema, and Run
+
+```bash
+npm install
+npm run db:push
+npm run dev
+```
+
+The workspace initializes cleanly with the 5 required roles and neutral default settings (`My Retail Store`) — no fake products, suppliers, or transactions are seeded. The first Google-authenticated user automatically receives the `Administrator` role so you can configure the system for your retail business.
+
+### Production Build
+
+```bash
+npm run build
+NODE_ENV=production npm start
+```
+
+### Scripts
+
+- `npm run dev` — Start development server (Express + Vite middleware on port 3000)
+- `npm run build` — Build frontend bundle into `dist/`
+- `npm start` — Run server (`tsx server.ts`)
+- `npm run lint` — Type-check with TypeScript (`tsc --noEmit`)
+- `npm test` — Run unit tests for core ERP business rules (`src/lib/erp-rules.test.ts`)
+- `npm run db:push` — Push Drizzle schema changes to PostgreSQL
+
+## License
+
+Apache-2.0

@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Retail ERP",
+  "description": "Integrated sales, POS, inventory, procurement, goods receiving, and reporting system for small and medium-sized retail businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
