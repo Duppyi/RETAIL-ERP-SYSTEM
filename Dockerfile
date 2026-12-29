@@ -14,4 +14,4 @@ ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
-CMD ["./node_modules/.bin/tsx", "server.ts"]
+CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then ./node_modules/.bin/drizzle-kit push --force --config=src/db/drizzle.config.ts; fi && exec ./node_modules/.bin/tsx server.ts"]

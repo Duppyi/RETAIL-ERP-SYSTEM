@@ -9,13 +9,15 @@ declare global {
 function buildPoolConfig() {
   const databaseUrl = process.env['DATABASE_URL'];
   if (databaseUrl) {
-    const isLocal =
+    const disableSsl =
       databaseUrl.includes('localhost') ||
       databaseUrl.includes('127.0.0.1') ||
+      databaseUrl.includes('.railway.internal') ||
+      databaseUrl.includes('sslmode=disable') ||
       process.env['DATABASE_SSL'] === 'false';
     return {
       connectionString: databaseUrl,
-      ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
+      ...(disableSsl ? {} : { ssl: { rejectUnauthorized: false } }),
       max: 10,
       connectionTimeoutMillis: 15000,
     };
