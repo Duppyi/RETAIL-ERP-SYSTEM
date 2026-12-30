@@ -109,6 +109,40 @@ export function hasPermission(role: RoleName, fn: ErpFunction, needed: AccessLev
   return levels.includes(needed);
 }
 
+export type ReportKey =
+  | 'sales'
+  | 'best_sellers'
+  | 'stock'
+  | 'valuation'
+  | 'purchases'
+  | 'supplier_performance'
+  | 'gross_profit';
+
+// Faithful to Table 21 (p.19) and Table 22 (p.20) report access by role
+export function getAllowedReports(role: RoleName): ReportKey[] {
+  if (role === 'Administrator' || role === 'Manager') {
+    return [
+      'sales',
+      'best_sellers',
+      'stock',
+      'valuation',
+      'purchases',
+      'supplier_performance',
+      'gross_profit',
+    ];
+  }
+  if (role === 'Cashier') {
+    return ['sales'];
+  }
+  if (role === 'Storekeeper') {
+    return ['stock'];
+  }
+  if (role === 'Procurement officer') {
+    return ['purchases', 'supplier_performance'];
+  }
+  return [];
+}
+
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }

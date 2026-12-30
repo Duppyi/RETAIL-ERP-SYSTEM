@@ -272,20 +272,41 @@ export interface AuditEventRecord {
   createdAt: string;
 }
 
+export interface SearchResultItem {
+  type:
+    | 'product'
+    | 'sale'
+    | 'purchase_request'
+    | 'purchase_order'
+    | 'grn'
+    | 'stock_count'
+    | 'supplier'
+    | 'user';
+  id: number;
+  label: string;
+  sublabel: string;
+  module: ModuleKey;
+}
+
 export interface DashboardData {
   currency: string;
   canSeeProfit: boolean;
+  canSeeSales?: boolean;
+  canSeeProcurement?: boolean;
+  canSeeReceiving?: boolean;
+  canSeeCounts?: boolean;
+  canSeeAudit?: boolean;
   kpis: {
-    todaySales: number;
-    todayOrders: number;
-    sales10d: number;
+    todaySales: number | null;
+    todayOrders: number | null;
+    sales10d: number | null;
     grossProfit10d: number | null;
     inventoryValue: number | null;
     lowStockCount: number;
-    pendingPrCount: number;
-    pendingCountApprovals: number;
-    openPoCount: number;
-    readyToReceiveCount: number;
+    pendingPrCount: number | null;
+    pendingCountApprovals: number | null;
+    openPoCount: number | null;
+    readyToReceiveCount: number | null;
   };
   lowStockItems: Array<{
     id: number;

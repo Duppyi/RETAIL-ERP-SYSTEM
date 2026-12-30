@@ -58,7 +58,7 @@ npm run db:push
 npm run dev
 ```
 
-The workspace initializes cleanly with the 5 required roles and neutral default settings (`My Retail Store`) — no fake products, suppliers, or transactions are seeded. The first Google-authenticated user automatically receives the `Administrator` role so you can configure the system for your retail business.
+The workspace initializes cleanly with the 5 required roles and neutral default settings (`My Retail Store`) — no fake products, suppliers, or transactions are seeded. The first Google-authenticated user automatically receives the `Administrator` role; afterwards, access is strictly invite-only and an Administrator must add each staff member's Google email under **Administration → Users & roles** before they can sign in.
 
 ### Production Build
 

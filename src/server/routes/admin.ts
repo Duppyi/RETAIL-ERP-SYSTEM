@@ -5,12 +5,14 @@ import { db } from '../../db/index.ts';
 import {
   appSettings,
   auditEvents,
+  goodsReceivedNotes,
   products,
   purchaseOrders,
   purchaseRequests,
   roles,
   sales,
   stockCounts,
+  suppliers,
   users,
 } from '../../db/schema.ts';
 import { getSettings, getStockBalanceMap, writeAudit } from '../../db/helpers.ts';
@@ -32,11 +34,272 @@ adminRouter.get('/me', async (req: AuthRequest, res) => {
   }
 });
 
-// Role-aware operational dashboard
+// Global role-scoped quick search matching codes, document numbers, numeric IDs, and names
+adminRouter.get('/search', async (req: AuthRequest, res) => {
+  try {
+    const user = req.appUser!;
+    const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (rawQ.length < 1) {
+      res.json({ results: [] });
+      return;
+    }
+    const q = rawQ.toLowerCase();
+    const pattern = `%${q}%`;
+    const isNumeric = /^\d+$/.test(rawQ);
+    const numId = isNumeric ? Number(rawQ) : null;
+    const hasNumId = numId !== null && Number.isSafeInteger(numId) && numId > 0;
+
+    type SearchItem = {
+      type:
+        | 'product'
+        | 'sale'
+        | 'purchase_request'
+        | 'purchase_order'
+        | 'grn'
+        | 'stock_count'
+        | 'supplier'
+        | 'user';
+      id: number;
+      label: string;
+      sublabel: string;
+      module: string;
+    };
+
+    const tasks: Array<Promise<SearchItem[]>> = [];
+
+    if (hasPermission(user.roleName, 'products_prices', 'VIEW')) {
+      tasks.push(
+        db
+          .select({ id: products.id, code: products.code, name: products.name, status: products.status })
+          .from(products)
+          .where(
+            sql`(LOWER(${products.code}) LIKE ${pattern} OR LOWER(${products.name}) LIKE ${pattern}${hasNumId ? sql` OR ${products.id} = ${numId}` : sql``})`,
+          )
+          .limit(6)
+          .then((rows) =>
+            rows.map((p) => ({
+              type: 'product' as const,
+              id: p.id,
+              label: `${p.code} — ${p.name}`,
+              sublabel: `ID #${p.id} · ${p.status}`,
+              module: 'products',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'sales_returns', 'VIEW')) {
+      const onlyMine = user.roleName === 'Cashier';
+      tasks.push(
+        db
+          .select({
+            id: sales.id,
+            receiptNo: sales.receiptNo,
+            total: sales.total,
+            status: sales.status,
+          })
+          .from(sales)
+          .where(
+            sql`(LOWER(${sales.receiptNo}) LIKE ${pattern}${hasNumId ? sql` OR ${sales.id} = ${numId}` : sql``})${onlyMine ? sql` AND ${sales.userId} = ${user.id}` : sql``}`,
+          )
+          .orderBy(desc(sales.soldAt))
+          .limit(6)
+          .then((rows) =>
+            rows.map((s) => ({
+              type: 'sale' as const,
+              id: s.id,
+              label: s.receiptNo,
+              sublabel: `ID #${s.id} · ${Number(s.total).toFixed(2)} · ${s.status.replace('_', ' ')}`,
+              module: 'sales',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'purchase_requests', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: purchaseRequests.id,
+            prNo: purchaseRequests.prNo,
+            status: purchaseRequests.status,
+            notes: purchaseRequests.notes,
+          })
+          .from(purchaseRequests)
+          .where(
+            sql`(LOWER(${purchaseRequests.prNo}) LIKE ${pattern} OR LOWER(COALESCE(${purchaseRequests.notes}, '')) LIKE ${pattern}${hasNumId ? sql` OR ${purchaseRequests.id} = ${numId}` : sql``})`,
+          )
+          .orderBy(desc(purchaseRequests.createdAt))
+          .limit(6)
+          .then((rows) =>
+            rows.map((pr) => ({
+              type: 'purchase_request' as const,
+              id: pr.id,
+              label: pr.prNo,
+              sublabel: `ID #${pr.id} · Purchase request · ${pr.status}`,
+              module: 'procurement',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'purchase_orders', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: purchaseOrders.id,
+            poNo: purchaseOrders.poNo,
+            status: purchaseOrders.status,
+            supplierName: suppliers.name,
+          })
+          .from(purchaseOrders)
+          .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
+          .where(
+            sql`(LOWER(${purchaseOrders.poNo}) LIKE ${pattern} OR LOWER(${suppliers.name}) LIKE ${pattern}${hasNumId ? sql` OR ${purchaseOrders.id} = ${numId}` : sql``})`,
+          )
+          .orderBy(desc(purchaseOrders.createdAt))
+          .limit(6)
+          .then((rows) =>
+            rows.map((po) => ({
+              type: 'purchase_order' as const,
+              id: po.id,
+              label: `${po.poNo} — ${po.supplierName}`,
+              sublabel: `ID #${po.id} · Purchase order · ${po.status.replace('_', ' ')}`,
+              module: 'procurement',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'goods_receiving', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: goodsReceivedNotes.id,
+            grnNo: goodsReceivedNotes.grnNo,
+            poNo: purchaseOrders.poNo,
+            status: goodsReceivedNotes.status,
+          })
+          .from(goodsReceivedNotes)
+          .innerJoin(purchaseOrders, eq(goodsReceivedNotes.poId, purchaseOrders.id))
+          .where(
+            sql`(LOWER(${goodsReceivedNotes.grnNo}) LIKE ${pattern} OR LOWER(${purchaseOrders.poNo}) LIKE ${pattern}${hasNumId ? sql` OR ${goodsReceivedNotes.id} = ${numId}` : sql``})`,
+          )
+          .orderBy(desc(goodsReceivedNotes.receivedAt))
+          .limit(6)
+          .then((rows) =>
+            rows.map((g) => ({
+              type: 'grn' as const,
+              id: g.id,
+              label: `${g.grnNo} (${g.poNo})`,
+              sublabel: `ID #${g.id} · Goods received note · ${g.status}`,
+              module: 'receiving',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'stock_counts', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: stockCounts.id,
+            countNo: stockCounts.countNo,
+            status: stockCounts.status,
+          })
+          .from(stockCounts)
+          .where(
+            sql`(LOWER(${stockCounts.countNo}) LIKE ${pattern} OR LOWER(COALESCE(${stockCounts.notes}, '')) LIKE ${pattern}${hasNumId ? sql` OR ${stockCounts.id} = ${numId}` : sql``})`,
+          )
+          .orderBy(desc(stockCounts.createdAt))
+          .limit(6)
+          .then((rows) =>
+            rows.map((sc) => ({
+              type: 'stock_count' as const,
+              id: sc.id,
+              label: sc.countNo,
+              sublabel: `ID #${sc.id} · Stock count · ${sc.status}`,
+              module: 'inventory',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'suppliers', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: suppliers.id,
+            name: suppliers.name,
+            contactName: suppliers.contactName,
+            status: suppliers.status,
+          })
+          .from(suppliers)
+          .where(
+            sql`(LOWER(${suppliers.name}) LIKE ${pattern} OR LOWER(COALESCE(${suppliers.contactName}, '')) LIKE ${pattern} OR LOWER(COALESCE(${suppliers.email}, '')) LIKE ${pattern}${hasNumId ? sql` OR ${suppliers.id} = ${numId}` : sql``})`,
+          )
+          .limit(6)
+          .then((rows) =>
+            rows.map((sup) => ({
+              type: 'supplier' as const,
+              id: sup.id,
+              label: sup.name,
+              sublabel: `ID #${sup.id} · ${sup.contactName ? `${sup.contactName} · ` : ''}${sup.status}`,
+              module: 'suppliers',
+            })),
+          ),
+      );
+    }
+
+    if (hasPermission(user.roleName, 'users_roles', 'VIEW')) {
+      tasks.push(
+        db
+          .select({
+            id: users.id,
+            fullName: users.fullName,
+            email: users.email,
+            username: users.username,
+            roleName: roles.name,
+          })
+          .from(users)
+          .innerJoin(roles, eq(users.roleId, roles.id))
+          .where(
+            sql`(LOWER(${users.fullName}) LIKE ${pattern} OR LOWER(${users.email}) LIKE ${pattern} OR LOWER(${users.username}) LIKE ${pattern}${hasNumId ? sql` OR ${users.id} = ${numId}` : sql``})`,
+          )
+          .limit(6)
+          .then((rows) =>
+            rows.map((u) => ({
+              type: 'user' as const,
+              id: u.id,
+              label: u.fullName,
+              sublabel: `ID #${u.id} · ${u.roleName} · ${u.email}`,
+              module: 'admin',
+            })),
+          ),
+      );
+    }
+
+    const grouped = await Promise.all(tasks);
+    res.json({ results: grouped.flat() });
+  } catch (error) {
+    sendError(res, error, 500, 'Search failed.');
+  }
+});
+
+// Role-aware operational dashboard (SCR-02 Table 24)
 adminRouter.get('/dashboard', async (req: AuthRequest, res) => {
   try {
     const user = req.appUser!;
     const canSeeProfit = hasPermission(user.roleName, 'reports_profit', 'VIEW');
+    const canSeeSales = hasPermission(user.roleName, 'sales_returns', 'VIEW');
+    const canSeeProcurement =
+      hasPermission(user.roleName, 'purchase_requests', 'VIEW') ||
+      hasPermission(user.roleName, 'purchase_orders', 'VIEW');
+    const canSeeReceiving = hasPermission(user.roleName, 'goods_receiving', 'VIEW');
+    const canSeeCounts = hasPermission(user.roleName, 'stock_counts', 'VIEW');
+    const canSeeAudit = hasPermission(user.roleName, 'audit_log', 'VIEW');
+    const onlyOwnSales = user.roleName === 'Cashier';
+
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const tenDaysAgo = new Date(Date.now() - 10 * 86400_000);
@@ -44,7 +307,7 @@ adminRouter.get('/dashboard', async (req: AuthRequest, res) => {
     const [balanceMap, allProducts, recentAuditRows, settings] = await Promise.all([
       getStockBalanceMap(),
       db.select().from(products).where(eq(products.status, 'active')),
-      hasPermission(user.roleName, 'audit_log', 'VIEW')
+      canSeeAudit
         ? db.select().from(auditEvents).orderBy(desc(auditEvents.createdAt)).limit(8)
         : Promise.resolve([]),
       getSettings(),
@@ -67,19 +330,75 @@ adminRouter.get('/dashboard', async (req: AuthRequest, res) => {
       .filter((p) => isLowStock(p.balance, p.reorderLevel))
       .sort((a, b) => a.balance - a.reorderLevel - (b.balance - b.reorderLevel));
 
-    const salesRes = await db.execute(sql`
-      SELECT
-        COALESCE(SUM(CASE WHEN sold_at >= ${todayStart.toISOString()}::timestamptz THEN total ELSE 0 END), 0)::text AS today_sales,
-        COALESCE(COUNT(CASE WHEN sold_at >= ${todayStart.toISOString()}::timestamptz THEN 1 END), 0)::int AS today_count,
-        COALESCE(SUM(subtotal - discount_total), 0)::text AS total_net_sales
-      FROM sales
-      WHERE sold_at >= ${tenDaysAgo.toISOString()}::timestamptz
-    `);
-    const salesAgg = salesRes.rows[0] as {
-      today_sales: string;
-      today_count: number;
-      total_net_sales: string;
-    };
+    let todaySales: number | null = null;
+    let todayOrders: number | null = null;
+    let net10d: number | null = null;
+    let salesTrend: Array<{ day: string; netSales: number; orders: number }> = [];
+    let recentSales: Array<{ id: number; receiptNo: string; total: number; status: string; soldAt: Date }> = [];
+
+    if (canSeeSales) {
+      const salesRes = await db.execute(sql`
+        SELECT
+          COALESCE(SUM(CASE WHEN sold_at >= ${todayStart.toISOString()}::timestamptz THEN total ELSE 0 END), 0)::text AS today_sales,
+          COALESCE(COUNT(CASE WHEN sold_at >= ${todayStart.toISOString()}::timestamptz THEN 1 END), 0)::int AS today_count,
+          COALESCE(SUM(subtotal - discount_total), 0)::text AS total_net_sales
+        FROM sales
+        WHERE sold_at >= ${tenDaysAgo.toISOString()}::timestamptz
+          ${onlyOwnSales ? sql`AND user_id = ${user.id}` : sql``}
+      `);
+      const salesAgg = salesRes.rows[0] as {
+        today_sales: string;
+        today_count: number;
+        total_net_sales: string;
+      };
+      todaySales = roundMoney(Number(salesAgg?.today_sales ?? 0));
+      todayOrders = Number(salesAgg?.today_count ?? 0);
+      net10d = roundMoney(Number(salesAgg?.total_net_sales ?? 0));
+
+      const dailyTrendRes = await db.execute(sql`
+        SELECT
+          TO_CHAR(sold_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+          COALESCE(SUM(subtotal - discount_total), 0)::text AS net_sales,
+          COUNT(*)::int AS orders
+        FROM sales
+        WHERE sold_at >= ${tenDaysAgo.toISOString()}::timestamptz
+          ${onlyOwnSales ? sql`AND user_id = ${user.id}` : sql``}
+        GROUP BY day
+        ORDER BY day ASC
+      `);
+      salesTrend = (dailyTrendRes.rows as Array<{ day: string; net_sales: string; orders: number }>).map((r) => ({
+        day: r.day,
+        netSales: roundMoney(Number(r.net_sales)),
+        orders: Number(r.orders),
+      }));
+
+      const recentSalesRows = onlyOwnSales
+        ? await db
+            .select({
+              id: sales.id,
+              receiptNo: sales.receiptNo,
+              total: sales.total,
+              status: sales.status,
+              soldAt: sales.soldAt,
+            })
+            .from(sales)
+            .where(eq(sales.userId, user.id))
+            .orderBy(desc(sales.soldAt))
+            .limit(6)
+        : await db
+            .select({
+              id: sales.id,
+              receiptNo: sales.receiptNo,
+              total: sales.total,
+              status: sales.status,
+              soldAt: sales.soldAt,
+            })
+            .from(sales)
+            .orderBy(desc(sales.soldAt))
+            .limit(6);
+
+      recentSales = recentSalesRows.map((s) => ({ ...s, total: Number(s.total) }));
+    }
 
     let cogs10d = 0;
     let inventoryValue = 0;
@@ -96,62 +415,47 @@ adminRouter.get('/dashboard', async (req: AuthRequest, res) => {
       }
     }
 
-    const dailyTrendRes = await db.execute(sql`
-      SELECT
-        TO_CHAR(sold_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
-        COALESCE(SUM(subtotal - discount_total), 0)::text AS net_sales,
-        COUNT(*)::int AS orders
-      FROM sales
-      WHERE sold_at >= ${tenDaysAgo.toISOString()}::timestamptz
-      GROUP BY day
-      ORDER BY day ASC
-    `);
-
     const [pendingPrs, pendingCounts, openPos] = await Promise.all([
-      db.select({ id: purchaseRequests.id }).from(purchaseRequests).where(eq(purchaseRequests.status, 'submitted')),
-      db.select({ id: stockCounts.id }).from(stockCounts).where(eq(stockCounts.status, 'submitted')),
-      db
-        .select({ id: purchaseOrders.id, status: purchaseOrders.status })
-        .from(purchaseOrders)
-        .where(sql`${purchaseOrders.status} IN ('draft', 'approved', 'partly_received')`),
+      canSeeProcurement
+        ? db.select({ id: purchaseRequests.id }).from(purchaseRequests).where(eq(purchaseRequests.status, 'submitted'))
+        : Promise.resolve(null),
+      canSeeCounts
+        ? db.select({ id: stockCounts.id }).from(stockCounts).where(eq(stockCounts.status, 'submitted'))
+        : Promise.resolve(null),
+      canSeeProcurement || canSeeReceiving
+        ? db
+            .select({ id: purchaseOrders.id, status: purchaseOrders.status })
+            .from(purchaseOrders)
+            .where(sql`${purchaseOrders.status} IN ('draft', 'approved', 'partly_received')`)
+        : Promise.resolve(null),
     ]);
-
-    const recentSalesRows = await db
-      .select({
-        id: sales.id,
-        receiptNo: sales.receiptNo,
-        total: sales.total,
-        status: sales.status,
-        soldAt: sales.soldAt,
-      })
-      .from(sales)
-      .orderBy(desc(sales.soldAt))
-      .limit(6);
-
-    const net10d = Number(salesAgg?.total_net_sales ?? 0);
 
     res.json({
       currency: settings.currency,
       canSeeProfit,
+      canSeeSales,
+      canSeeProcurement,
+      canSeeReceiving,
+      canSeeCounts,
+      canSeeAudit,
       kpis: {
-        todaySales: roundMoney(Number(salesAgg?.today_sales ?? 0)),
-        todayOrders: Number(salesAgg?.today_count ?? 0),
-        sales10d: roundMoney(net10d),
-        grossProfit10d: canSeeProfit ? roundMoney(net10d - cogs10d) : null,
+        todaySales,
+        todayOrders,
+        sales10d: net10d,
+        grossProfit10d: canSeeProfit && net10d !== null ? roundMoney(net10d - cogs10d) : null,
         inventoryValue: canSeeProfit ? roundMoney(inventoryValue) : null,
         lowStockCount: lowStockItems.length,
-        pendingPrCount: pendingPrs.length,
-        pendingCountApprovals: pendingCounts.length,
-        openPoCount: openPos.length,
-        readyToReceiveCount: openPos.filter((p) => p.status === 'approved' || p.status === 'partly_received').length,
+        pendingPrCount: pendingPrs ? pendingPrs.length : null,
+        pendingCountApprovals: pendingCounts ? pendingCounts.length : null,
+        openPoCount: openPos ? openPos.length : null,
+        readyToReceiveCount:
+          openPos && canSeeReceiving
+            ? openPos.filter((p) => p.status === 'approved' || p.status === 'partly_received').length
+            : null,
       },
       lowStockItems: lowStockItems.slice(0, 6),
-      salesTrend: (dailyTrendRes.rows as Array<{ day: string; net_sales: string; orders: number }>).map((r) => ({
-        day: r.day,
-        netSales: roundMoney(Number(r.net_sales)),
-        orders: Number(r.orders),
-      })),
-      recentSales: recentSalesRows.map((s) => ({ ...s, total: Number(s.total) })),
+      salesTrend,
+      recentSales,
       recentAudit: recentAuditRows,
     });
   } catch (error) {

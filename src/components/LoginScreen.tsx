@@ -149,7 +149,7 @@ export function LoginScreen({
             <div className="pt-5 border-t border-slate-100 space-y-2 text-xs text-slate-500">
               <p className="font-medium text-slate-700">Initial workspace setup</p>
               <p className="leading-relaxed">
-                The first authenticated user receives Administrator privileges. The workspace starts empty so you can configure your business name, categories, products, suppliers, and staff roles for any type of retail operation.
+                The first authenticated user receives Administrator privileges. Afterwards, access is invite-only—an Administrator must add your Google account email under Administration → Users &amp; roles before you can sign in.
               </p>
             </div>
           </div>

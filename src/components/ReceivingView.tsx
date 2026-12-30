@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Search } from 'lucide-react';
 import { apiJson } from '../lib/firebase.ts';
 import { hasPermission } from '../lib/erp-rules.ts';
 import type { AppUser, ErpSettings, GrnRecord, PurchaseOrderRecord } from '../types/erp.ts';
@@ -35,6 +35,7 @@ export function ReceivingView({
   const [lineInputs, setLineInputs] = useState<Record<number, { delivered: string; accepted: string; rejected: string; reason: string }>>({});
   const [posting, setPosting] = useState(false);
   const [printGrn, setPrintGrn] = useState<GrnRecord | null>(null);
+  const [search, setSearch] = useState('');
 
   const loadData = async () => {
     setLoading(true);
@@ -109,9 +110,37 @@ export function ReceivingView({
     }
   };
 
+  const q = search.trim().toLowerCase();
+  const filteredOpenPos = openPos.filter((po) => {
+    if (!q) return true;
+    const lineText = po.items.map((i) => `${i.productCode} ${i.productName}`).join(' ');
+    return `${po.id} ${po.poNo} ${po.supplierName} ${po.status} ${lineText}`.toLowerCase().includes(q);
+  });
+  const filteredGrns = grns.filter((g) => {
+    if (!q) return true;
+    const lineText = g.items.map((i) => `${i.productCode} ${i.productName} ${i.reason ?? ''}`).join(' ');
+    return `${g.id} ${g.grnNo} ${g.poNo} ${g.supplierName} ${g.receivedByName} ${g.notes ?? ''} ${lineText}`
+      .toLowerCase()
+      .includes(q);
+  });
+
   return (
     <div className="space-y-6">
       <ErrorBanner message={error} onDismiss={() => setError(null)} />
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="relative w-full sm:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search GRN #, PO #, ID, supplier…"
+            aria-label="Search receiving records"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+          />
+        </div>
+      </div>
 
       {/* Purchase Orders Awaiting Receipt */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -123,8 +152,11 @@ export function ReceivingView({
         </div>
         {loading ? (
           <TableSkeleton cols={5} rows={3} />
-        ) : openPos.length === 0 ? (
-          <EmptyState title="No deliveries pending" description="Approved purchase orders ready for receiving will appear here." />
+        ) : filteredOpenPos.length === 0 ? (
+          <EmptyState
+            title={openPos.length === 0 ? 'No deliveries pending' : 'No matching pending deliveries'}
+            description={openPos.length === 0 ? 'Approved purchase orders ready for receiving will appear here.' : 'Clear or adjust your search query.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left border-collapse">
@@ -139,7 +171,7 @@ export function ReceivingView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {openPos.map((po) => {
+                {filteredOpenPos.map((po) => {
                   const totalOut = po.items.reduce((s, i) => s + i.outstandingQty, 0);
                   return (
                     <tr key={po.id} className="hover:bg-slate-50">
@@ -172,13 +204,16 @@ export function ReceivingView({
 
       {/* Posted GRN History */}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">Posted goods received notes ({grns.length})</h2>
-        {grns.length === 0 ? (
+        <h2 className="text-sm font-semibold text-slate-900">Posted goods received notes ({filteredGrns.length})</h2>
+        {filteredGrns.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-lg">
-            <EmptyState title="No GRNs posted yet" description="Completed goods receiving records will appear here." />
+            <EmptyState
+              title={grns.length === 0 ? 'No GRNs posted yet' : 'No matching GRNs'}
+              description={grns.length === 0 ? 'Completed goods receiving records will appear here.' : 'Clear or adjust your search query.'}
+            />
           </div>
         ) : (
-          grns.map((g) => (
+          filteredGrns.map((g) => (
             <div key={g.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div>

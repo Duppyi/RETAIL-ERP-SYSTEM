@@ -116,6 +116,7 @@ export async function getProductStockBalance(
 export async function resolveOrCreateAppUser(params: {
   uid: string;
   email: string;
+  emailVerified?: boolean;
   name?: string;
 }) {
   const cleanEmail = params.email.trim().toLowerCase();
@@ -126,7 +127,7 @@ export async function resolveOrCreateAppUser(params: {
   const roleMap = new Map<string, number>();
   for (const r of roleList) roleMap.set(r.name, r.id);
 
-  // Check if user already exists by uid or email
+  // Check if user already exists by uid
   const byUid = await db.select().from(users).where(eq(users.uid, params.uid)).limit(1);
   if (byUid.length > 0) {
     const u = byUid[0];
@@ -149,9 +150,22 @@ export async function resolveOrCreateAppUser(params: {
     };
   }
 
+  // Check if user was pre-invited by email (only link unlinked records with verified emails)
   const byEmail = await db.select().from(users).where(eq(users.email, cleanEmail)).limit(1);
   if (byEmail.length > 0) {
     const u = byEmail[0];
+    if (u.uid && u.uid !== params.uid) {
+      throw Object.assign(
+        new Error('Access denied. This email address is already linked to a different account.'),
+        { status: 403 },
+      );
+    }
+    if (params.emailVerified === false) {
+      throw Object.assign(
+        new Error('Access denied. Please verify your email address before signing in.'),
+        { status: 403 },
+      );
+    }
     const [updated] = await db
       .update(users)
       .set({ uid: params.uid, lastLoginAt: new Date(), updatedAt: new Date() })
@@ -171,12 +185,35 @@ export async function resolveOrCreateAppUser(params: {
     };
   }
 
-  // First real signed-in user gets Administrator; subsequent unknown accounts get Cashier
-  const linkedCountRes = await db.execute(
-    sql`SELECT COUNT(*)::int AS cnt FROM users WHERE uid IS NOT NULL`,
-  );
-  const linkedCount = Number((linkedCountRes.rows[0] as { cnt: number } | undefined)?.cnt ?? 0);
-  const targetRoleName: RoleName = linkedCount === 0 ? 'Administrator' : 'Cashier';
+  // Bootstrap only when the users table is completely empty; afterwards, access is strictly invite-only
+  const totalUsersRes = await db.execute(sql`SELECT COUNT(*)::int AS cnt FROM users`);
+  const totalUsers = Number((totalUsersRes.rows[0] as { cnt: number } | undefined)?.cnt ?? 0);
+  if (totalUsers > 0) {
+    try {
+      await writeAudit(db, {
+        actorId: null,
+        actorName: displayName,
+        action: 'access.denied',
+        entityType: 'auth',
+        summary: `Blocked uninvited sign-in attempt for ${cleanEmail}`,
+      });
+    } catch (e) {
+      console.error('Audit log write failed on blocked sign-in:', e);
+    }
+    throw Object.assign(
+      new Error('Access denied. Your email has not been invited. Contact an administrator to request access.'),
+      { status: 403 },
+    );
+  }
+
+  if (params.emailVerified === false) {
+    throw Object.assign(
+      new Error('Access denied. Please verify your email address before signing in.'),
+      { status: 403 },
+    );
+  }
+
+  const targetRoleName: RoleName = 'Administrator';
   const roleId = roleMap.get(targetRoleName);
   if (!roleId) {
     throw new Error('Required ERP roles are not initialized.');
@@ -209,7 +246,7 @@ export async function resolveOrCreateAppUser(params: {
     action: 'user.register',
     entityType: 'user',
     entityId: created.id,
-    summary: `Account provisioned for ${created.email} with role ${targetRoleName}`,
+    summary: `Initial Administrator account provisioned for ${created.email}`,
   });
 
   return {

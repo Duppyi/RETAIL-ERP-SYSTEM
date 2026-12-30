@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { apiJson } from '../lib/firebase.ts';
 import { ROLE_PERMISSIONS, hasPermission, type ErpFunction, type RoleName } from '../lib/erp-rules.ts';
 import type { AppUser, AuditEventRecord, ErpSettings, RoleRecord } from '../types/erp.ts';
@@ -36,6 +36,7 @@ export function AdminView({
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [events, setEvents] = useState<AuditEventRecord[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,7 +134,12 @@ export function AdminView({
 
   const filteredEvents = events.filter((ev) => {
     const q = auditSearch.trim().toLowerCase();
-    return !q || `${ev.actorName} ${ev.action} ${ev.entityType} ${ev.summary}`.toLowerCase().includes(q);
+    return !q || `${ev.id} ${ev.actorName} ${ev.action} ${ev.entityType} ${ev.summary}`.toLowerCase().includes(q);
+  });
+
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    return !q || `${u.id} ${u.fullName} ${u.email} ${u.username} ${u.roleName}`.toLowerCase().includes(q);
   });
 
   const roleNames: RoleName[] = ['Administrator', 'Manager', 'Cashier', 'Storekeeper', 'Procurement officer'];
@@ -193,17 +199,32 @@ export function AdminView({
           )}
         </div>
 
-        {tab === 'users' && canEditUsers && (
-          <button
-            type="button"
-            onClick={() => {
-              setUserForm({ fullName: '', email: '', username: '', roleId: roles[2] ? String(roles[2].id) : '' });
-              setUserModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add staff
-          </button>
+        {tab === 'users' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-56">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search name, email, role, ID…"
+                aria-label="Search users"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+              />
+            </div>
+            {canEditUsers && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUserForm({ fullName: '', email: '', username: '', roleId: roles[2] ? String(roles[2].id) : '' });
+                  setUserModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add staff
+              </button>
+            )}
+          </div>
         )}
         {tab === 'audit' && (
           <input
@@ -235,7 +256,7 @@ export function AdminView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {users.map((u) => (
+                  {filteredUsers.map((u) => (
                     <tr key={u.id} className="hover:bg-slate-50">
                       <td className="px-4 py-2.5">
                         <p className="font-medium text-slate-900 text-xs">{u.fullName}</p>
@@ -458,7 +479,7 @@ export function AdminView({
         </form>
       )}
 
-      <Modal open={userModal} title="Add staff account" subtitle="Pre-provision an account by email; access activates when they sign in with Google." onClose={() => setUserModal(false)} maxWidth="max-w-md">
+      <Modal open={userModal} title="Add staff account" subtitle="Only listed email addresses can sign in with Google. Access activates automatically on first sign-in." onClose={() => setUserModal(false)} maxWidth="max-w-md">
         <form onSubmit={createUser} className="space-y-3">
           <label className="block text-xs font-medium text-slate-700">
             Full name

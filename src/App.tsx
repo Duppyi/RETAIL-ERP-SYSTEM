@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   LayoutDashboard,
@@ -14,10 +14,11 @@ import {
   LogOut,
   Menu,
   X,
+  Search,
 } from 'lucide-react';
 import { apiJson, auth, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { hasPermission } from './lib/erp-rules.ts';
-import type { AppUser, ErpSettings, ModuleKey } from './types/erp.ts';
+import type { AppUser, ErpSettings, ModuleKey, SearchResultItem } from './types/erp.ts';
 import { LoginScreen } from './components/LoginScreen.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { PosView } from './components/PosView.tsx';
@@ -75,6 +76,12 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
 
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
   const notify = (message: string, tone: 'success' | 'error' = 'success') => {
     setToast({ message, tone });
     window.setTimeout(() => {
@@ -121,6 +128,51 @@ export default function App() {
       active = false;
     };
   }, [fbUser]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!appUser) return;
+    const q = globalQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    let active = true;
+    setSearchLoading(true);
+    const timer = window.setTimeout(() => {
+      apiJson<{ results: SearchResultItem[] }>(`/api/v1/search?q=${encodeURIComponent(q)}`)
+        .then((res) => {
+          if (active) setSearchResults(res.results);
+        })
+        .catch(() => {
+          if (active) setSearchResults([]);
+        })
+        .finally(() => {
+          if (active) setSearchLoading(false);
+        });
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [globalQuery, appUser]);
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -274,15 +326,73 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-xs text-slate-500 whitespace-nowrap">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 justify-end min-w-0">
+            <div ref={searchBoxRef} className="relative w-full max-w-[190px] sm:max-w-xs">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={globalQuery}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setGlobalQuery(e.target.value);
+                  setSearchOpen(true);
+                }}
+                placeholder="Search code, ID, doc #, name…"
+                aria-label="Global quick search"
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-slate-400"
+              />
+              {searchOpen && globalQuery.trim().length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label="Search results"
+                  className="absolute right-0 mt-1.5 w-72 sm:w-80 max-h-80 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 divide-y divide-slate-100"
+                >
+                  {searchLoading ? (
+                    <p className="px-3 py-3 text-xs text-slate-500">Searching…</p>
+                  ) : searchResults.length === 0 ? (
+                    <p className="px-3 py-3 text-xs text-slate-500">
+                      No matches for &ldquo;{globalQuery.trim()}&rdquo;.
+                    </p>
+                  ) : (
+                    searchResults.map((item) => (
+                      <button
+                        key={`${item.type}-${item.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onClick={() => {
+                          selectModule(item.module);
+                          setSearchOpen(false);
+                          setGlobalQuery('');
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-slate-900 truncate">
+                            {item.label}
+                          </span>
+                          <span className="text-[10px] uppercase tracking-wide text-slate-400 shrink-0">
+                            {item.type.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.sublabel}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+            <span className="hidden xl:inline text-xs text-slate-500 whitespace-nowrap">
               {appUser.roleName}
             </span>
             {activeModule !== 'pos' && hasPermission(appUser.roleName, 'sales_returns', 'EDIT') && (
               <button
                 type="button"
                 onClick={() => selectModule('pos')}
-                className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                className="px-3 sm:px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 New sale
               </button>

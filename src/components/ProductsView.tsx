@@ -83,7 +83,7 @@ export function ProductsView({
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      if (!`${p.code} ${p.name} ${p.categoryName}`.toLowerCase().includes(q)) return false;
+      if (!`${p.id} ${p.code} ${p.name} ${p.categoryName}`.toLowerCase().includes(q)) return false;
     }
     return true;
   });

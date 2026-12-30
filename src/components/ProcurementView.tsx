@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Check, X, Printer, ArrowRight } from 'lucide-react';
+import { Plus, Check, X, Printer, ArrowRight, Search } from 'lucide-react';
 import { apiJson } from '../lib/firebase.ts';
 import { hasPermission } from '../lib/erp-rules.ts';
 import type {
@@ -61,6 +61,12 @@ export function ProcurementView({
   const [poLines, setPoLines] = useState<Array<{ productId: string; orderedQty: string; unitPrice: string }>>([]);
 
   const [printPo, setPrintPo] = useState<PurchaseOrderRecord | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [rejectPrId, setRejectPrId] = useState<number | null>(null);
+  const [rejectPrReason, setRejectPrReason] = useState('');
+  const [cancelPoId, setCancelPoId] = useState<number | null>(null);
+  const [cancelPoReason, setCancelPoReason] = useState('');
 
   const loadData = async () => {
     setLoading(true);
@@ -120,13 +126,13 @@ export function ProcurementView({
     }
   };
 
-  const decidePr = async (id: number, decision: 'approve' | 'reject') => {
+  const decidePr = async (id: number, decision: 'approve' | 'reject', reason?: string) => {
     try {
       await apiJson(`/api/v1/purchase-requests/${id}/decision`, {
         method: 'POST',
         body: JSON.stringify({
           decision,
-          reason: decision === 'reject' ? 'Rejected during procurement review' : undefined,
+          reason: reason?.trim() || undefined,
         }),
       });
       onNotify(decision === 'approve' ? 'Purchase request approved.' : 'Purchase request rejected.');
@@ -134,6 +140,20 @@ export function ProcurementView({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Decision failed.', 'error');
     }
+  };
+
+  const submitRejectPr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectPrId) return;
+    if (rejectPrReason.trim().length < 3) {
+      onNotify('Please enter a rejection reason (at least 3 characters).', 'error');
+      return;
+    }
+    const id = rejectPrId;
+    const reason = rejectPrReason.trim();
+    setRejectPrId(null);
+    setRejectPrReason('');
+    await decidePr(id, 'reject', reason);
   };
 
   const openPoFromPr = (pr: PurchaseRequestRecord) => {
@@ -203,18 +223,44 @@ export function ProcurementView({
     }
   };
 
-  const cancelPo = async (id: number) => {
+  const submitCancelPo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelPoId) return;
+    if (cancelPoReason.trim().length < 3) {
+      onNotify('Please enter a cancellation reason (at least 3 characters).', 'error');
+      return;
+    }
     try {
-      await apiJson(`/api/v1/purchase-orders/${id}/cancel`, {
+      await apiJson(`/api/v1/purchase-orders/${cancelPoId}/cancel`, {
         method: 'POST',
-        body: JSON.stringify({ reason: 'Unreceived balance cancelled by manager' }),
+        body: JSON.stringify({ reason: cancelPoReason.trim() }),
       });
+      setCancelPoId(null);
+      setCancelPoReason('');
       onNotify('Unreceived purchase order balance cancelled.');
       await loadData();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Cancellation failed.', 'error');
     }
   };
+
+  const q = search.trim().toLowerCase();
+  const filteredPrs = prs.filter((pr) => {
+    if (statusFilter && pr.status !== statusFilter) return false;
+    if (!q) return true;
+    const lineText = pr.items.map((i) => `${i.productCode} ${i.productName}`).join(' ');
+    return `${pr.id} ${pr.prNo} ${pr.supplierName ?? ''} ${pr.requestedByName} ${pr.notes ?? ''} ${pr.decisionReason ?? ''} ${pr.status} ${lineText}`
+      .toLowerCase()
+      .includes(q);
+  });
+  const filteredPos = pos.filter((po) => {
+    if (statusFilter && po.status !== statusFilter) return false;
+    if (!q) return true;
+    const lineText = po.items.map((i) => `${i.productCode} ${i.productName}`).join(' ');
+    return `${po.id} ${po.poNo} ${po.supplierName} ${po.createdByName} ${po.notes ?? ''} ${po.cancelReason ?? ''} ${po.status} ${lineText}`
+      .toLowerCase()
+      .includes(q);
+  });
 
   return (
     <div className="space-y-4">
@@ -242,7 +288,33 @@ export function ProcurementView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={tab === 'requests' ? 'Search PR #, ID, product…' : 'Search PO #, ID, supplier…'}
+              aria-label="Search procurement records"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by status"
+            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700"
+          >
+            <option value="">All statuses</option>
+            {tab === 'requests'
+              ? ['submitted', 'approved', 'rejected', 'ordered', 'cancelled'].map((s) => (
+                  <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+                ))
+              : ['draft', 'approved', 'partly_received', 'completed', 'cancelled'].map((s) => (
+                  <option key={s} value={s}>{s.replace('_', ' ').replace(/^./, (m) => m.toUpperCase())}</option>
+                ))}
+          </select>
           {canEditPr && (
             <button
               type="button"
@@ -271,12 +343,15 @@ export function ProcurementView({
         <div className="bg-white border border-slate-200 rounded-lg"><TableSkeleton cols={5} rows={6} /></div>
       ) : tab === 'requests' ? (
         <div className="space-y-4">
-          {prs.length === 0 ? (
+          {filteredPrs.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-lg">
-              <EmptyState title="No purchase requests" description="Raise a request when stock approaches reorder levels." />
+              <EmptyState
+                title={prs.length === 0 ? 'No purchase requests' : 'No matching purchase requests'}
+                description={prs.length === 0 ? 'Raise a request when stock approaches reorder levels.' : 'Try clearing or adjusting your search and status filter.'}
+              />
             </div>
           ) : (
-            prs.map((pr) => (
+            filteredPrs.map((pr) => (
               <div key={pr.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -290,13 +365,21 @@ export function ProcurementView({
                       Requested by {pr.requestedByName} · {formatDateTime(pr.createdAt)}
                       {pr.notes ? ` · ${pr.notes}` : ''}
                     </p>
+                    {pr.decisionReason && (
+                      <p className="text-xs text-red-700 mt-1">
+                        Decision reason: {pr.decisionReason}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {pr.status === 'submitted' && canApprovePr && (
                       <>
                         <button
                           type="button"
-                          onClick={() => decidePr(pr.id, 'reject')}
+                          onClick={() => {
+                            setRejectPrId(pr.id);
+                            setRejectPrReason('');
+                          }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-md cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" /> Reject
@@ -339,12 +422,15 @@ export function ProcurementView({
         </div>
       ) : (
         <div className="space-y-4">
-          {pos.length === 0 ? (
+          {filteredPos.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-lg">
-              <EmptyState title="No purchase orders" description="Create a purchase order from an approved request or directly for an active supplier." />
+              <EmptyState
+                title={pos.length === 0 ? 'No purchase orders' : 'No matching purchase orders'}
+                description={pos.length === 0 ? 'Create a purchase order from an approved request or directly for an active supplier.' : 'Try clearing or adjusting your search and status filter.'}
+              />
             </div>
           ) : (
-            pos.map((po) => (
+            filteredPos.map((po) => (
               <div key={po.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -361,6 +447,11 @@ export function ProcurementView({
                       {` · Total ${formatMoney(po.totalAmount, settings.currency)}`}
                       {` · By ${po.createdByName}`}
                     </p>
+                    {po.cancelReason && (
+                      <p className="text-xs text-red-700 mt-1">
+                        Cancellation reason: {po.cancelReason}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -391,7 +482,10 @@ export function ProcurementView({
                     {['draft', 'approved', 'partly_received'].includes(po.status) && canApprovePo && (
                       <button
                         type="button"
-                        onClick={() => cancelPo(po.id)}
+                        onClick={() => {
+                          setCancelPoId(po.id);
+                          setCancelPoReason('');
+                        }}
                         className="px-2.5 py-1.5 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-md cursor-pointer"
                       >
                         Cancel remaining
@@ -628,6 +722,62 @@ export function ProcurementView({
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Reject PR Modal */}
+      <Modal
+        open={rejectPrId !== null}
+        title="Reject purchase request"
+        subtitle="Record the reason for rejecting this request in the audit trail (Figure 1, BR-04)."
+        onClose={() => setRejectPrId(null)}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={submitRejectPr} className="space-y-4">
+          <label className="block text-xs font-medium text-slate-700">
+            Rejection reason
+            <textarea
+              required
+              minLength={3}
+              rows={3}
+              value={rejectPrReason}
+              onChange={(e) => setRejectPrReason(e.target.value)}
+              placeholder="Explain why this purchase request is rejected…"
+              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={() => setRejectPrId(null)} className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-md cursor-pointer">Reject request</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Cancel Remaining PO Modal */}
+      <Modal
+        open={cancelPoId !== null}
+        title="Cancel unreceived PO balance"
+        subtitle="Already accepted quantities and posted GRNs are preserved (FR-PRO-004)."
+        onClose={() => setCancelPoId(null)}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={submitCancelPo} className="space-y-4">
+          <label className="block text-xs font-medium text-slate-700">
+            Cancellation reason
+            <textarea
+              required
+              minLength={3}
+              rows={3}
+              value={cancelPoReason}
+              onChange={(e) => setCancelPoReason(e.target.value)}
+              placeholder="Explain why remaining units are being cancelled…"
+              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={() => setCancelPoId(null)} className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md cursor-pointer">Back</button>
+            <button type="submit" className="px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-md cursor-pointer">Cancel remaining</button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

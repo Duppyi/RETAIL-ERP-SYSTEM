@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Check, X } from 'lucide-react';
+import { Plus, Check, X, Search } from 'lucide-react';
 import { apiJson } from '../lib/firebase.ts';
 import { hasPermission } from '../lib/erp-rules.ts';
 import type {
@@ -33,6 +33,7 @@ export function InventoryView({
   const canCreateCount = hasPermission(user.roleName, 'stock_counts', 'EDIT');
   const canApproveCount = hasPermission(user.roleName, 'stock_counts', 'APPROVE');
   const canViewCounts = hasPermission(user.roleName, 'stock_counts', 'VIEW');
+  const canRaisePr = hasPermission(user.roleName, 'purchase_requests', 'EDIT');
 
   const [tab, setTab] = useState<'balances' | 'movements' | 'counts'>('balances');
   const [balances, setBalances] = useState<StockBalanceRow[]>([]);
@@ -43,12 +44,16 @@ export function InventoryView({
   const [error, setError] = useState<string | null>(null);
   const [lowOnly, setLowOnly] = useState(false);
   const [typeFilter, setTypeFilter] = useState('');
+  const [search, setSearch] = useState('');
 
   const [countModalOpen, setCountModalOpen] = useState(false);
   const [countNotes, setCountNotes] = useState('');
   const [countLines, setCountLines] = useState<Array<{ productId: string; countedQty: string; reason: string }>>([
     { productId: '', countedQty: '', reason: '' },
   ]);
+
+  const [rejectCountId, setRejectCountId] = useState<number | null>(null);
+  const [rejectCountReason, setRejectCountReason] = useState('');
 
   const loadData = async () => {
     setLoading(true);
@@ -102,15 +107,11 @@ export function InventoryView({
     }
   };
 
-  const decideCount = async (id: number, decision: 'approve' | 'reject') => {
-    let reason: string | undefined;
-    if (decision === 'reject') {
-      reason = 'Recount requested by reviewer';
-    }
+  const decideCount = async (id: number, decision: 'approve' | 'reject', reason?: string) => {
     try {
       await apiJson(`/api/v1/inventory/counts/${id}/decision`, {
         method: 'POST',
-        body: JSON.stringify({ decision, reason }),
+        body: JSON.stringify({ decision, reason: reason?.trim() || undefined }),
       });
       onNotify(decision === 'approve' ? 'Stock count approved and adjustments posted.' : 'Stock count rejected.');
       await loadData();
@@ -119,8 +120,40 @@ export function InventoryView({
     }
   };
 
-  const visibleBalances = lowOnly ? balances.filter((b) => b.lowStock) : balances;
-  const visibleMovements = typeFilter ? movements.filter((m) => m.type === typeFilter) : movements;
+  const submitRejectCount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectCountId) return;
+    if (rejectCountReason.trim().length < 3) {
+      onNotify('Please enter a rejection reason (at least 3 characters).', 'error');
+      return;
+    }
+    const id = rejectCountId;
+    const reason = rejectCountReason.trim();
+    setRejectCountId(null);
+    setRejectCountReason('');
+    await decideCount(id, 'reject', reason);
+  };
+
+  const q = search.trim().toLowerCase();
+  const visibleBalances = balances.filter((b) => {
+    if (lowOnly && !b.lowStock) return false;
+    if (!q) return true;
+    return `${b.id} ${b.code} ${b.name} ${b.categoryName}`.toLowerCase().includes(q);
+  });
+  const visibleMovements = movements.filter((m) => {
+    if (typeFilter && m.type !== typeFilter) return false;
+    if (!q) return true;
+    return `${m.id} ${m.productCode} ${m.productName} ${m.type} ${m.sourceType} ${m.reason ?? ''} ${m.actorName}`
+      .toLowerCase()
+      .includes(q);
+  });
+  const visibleCounts = counts.filter((c) => {
+    if (!q) return true;
+    const lineText = c.lines.map((l) => `${l.productCode} ${l.productName} ${l.reason ?? ''}`).join(' ');
+    return `${c.id} ${c.countNo} ${c.createdByName} ${c.notes ?? ''} ${c.decisionReason ?? ''} ${c.status} ${lineText}`
+      .toLowerCase()
+      .includes(q);
+  });
 
   return (
     <div className="space-y-4">
@@ -159,7 +192,24 @@ export function InventoryView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                tab === 'balances'
+                  ? 'Search code, ID, name…'
+                  : tab === 'movements'
+                    ? 'Search product, reason, actor…'
+                    : 'Search count #, ID, product…'
+              }
+              aria-label="Search inventory"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+            />
+          </div>
           {tab === 'balances' && (
             <>
               <button
@@ -171,13 +221,15 @@ export function InventoryView({
               >
                 {lowOnly ? 'Showing low stock' : 'Filter low stock'}
               </button>
-              <button
-                type="button"
-                onClick={onRaisePr}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer whitespace-nowrap"
-              >
-                Raise purchase request
-              </button>
+              {canRaisePr && (
+                <button
+                  type="button"
+                  onClick={onRaisePr}
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  Raise purchase request
+                </button>
+              )}
             </>
           )}
           {tab === 'movements' && (
@@ -297,12 +349,19 @@ export function InventoryView({
 
       {tab === 'counts' && (
         <div className="space-y-4">
-          {counts.length === 0 ? (
+          {visibleCounts.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-lg">
-              <EmptyState title="No stock counts yet" description="Create a physical count to submit variances for manager approval." />
+              <EmptyState
+                title={counts.length === 0 ? 'No stock counts yet' : 'No matching stock counts'}
+                description={
+                  counts.length === 0
+                    ? 'Create a physical count to submit variances for manager approval.'
+                    : 'Clear or adjust your search filter.'
+                }
+              />
             </div>
           ) : (
-            counts.map((c) => (
+            visibleCounts.map((c) => (
               <div key={c.id} className="bg-white border border-slate-200 rounded-lg overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -315,12 +374,20 @@ export function InventoryView({
                       Counted by {c.createdByName} · {formatDateTime(c.createdAt)}
                       {c.notes ? ` · ${c.notes}` : ''}
                     </p>
+                    {c.decisionReason && (
+                      <p className="text-xs text-red-700 mt-1">
+                        Decision reason: {c.decisionReason}
+                      </p>
+                    )}
                   </div>
                   {c.status === 'submitted' && canApproveCount && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => decideCount(c.id, 'reject')}
+                        onClick={() => {
+                          setRejectCountId(c.id);
+                          setRejectCountReason('');
+                        }}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-md cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" /> Reject
@@ -452,6 +519,44 @@ export function InventoryView({
               className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md cursor-pointer"
             >
               Submit count
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={rejectCountId !== null}
+        title="Reject stock count"
+        subtitle="Provide a reason for rejecting this physical count and requesting a recount."
+        onClose={() => setRejectCountId(null)}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={submitRejectCount} className="space-y-4">
+          <label className="block text-xs font-medium text-slate-700">
+            Rejection reason
+            <textarea
+              required
+              minLength={3}
+              rows={3}
+              value={rejectCountReason}
+              onChange={(e) => setRejectCountReason(e.target.value)}
+              placeholder="Explain what needs to be recounted or verified…"
+              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setRejectCountId(null)}
+              className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-md cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-medium text-white bg-red-700 hover:bg-red-800 rounded-md cursor-pointer"
+            >
+              Reject count
             </button>
           </div>
         </form>

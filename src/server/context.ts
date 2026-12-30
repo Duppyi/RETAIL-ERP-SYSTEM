@@ -24,6 +24,7 @@ export async function attachAppUser(
     const appUser = await resolveOrCreateAppUser({
       uid: req.firebaseUser.uid,
       email,
+      emailVerified: req.firebaseUser.email_verified,
       name: typeof req.firebaseUser.name === 'string' ? req.firebaseUser.name : undefined,
     });
     if (!appUser.isActive) {
@@ -33,6 +34,11 @@ export async function attachAppUser(
     req.appUser = appUser;
     next();
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      res.status(status).json({ error: error instanceof Error ? error.message : 'Access denied.' });
+      return;
+    }
     const clean = sanitizeDbError(error, 'Failed to resolve user profile.');
     res.status(500).json({ error: clean.message });
   }

@@ -9,6 +9,7 @@ import {
   computePoStatusAfterReceipt,
   computeSupplierOtif,
   formatDocNumber,
+  getAllowedReports,
   hasPermission,
   isLowStock,
   validateDiscountApproval,
@@ -159,3 +160,28 @@ test('formatDocNumber pads sequentially and computeSupplierOtif calculates perce
     33.33,
   );
 });
+
+test('Table 21 getAllowedReports restricts reports accurately for every role', () => {
+  assert.deepEqual(getAllowedReports('Administrator'), [
+    'sales',
+    'best_sellers',
+    'stock',
+    'valuation',
+    'purchases',
+    'supplier_performance',
+    'gross_profit',
+  ]);
+  assert.deepEqual(getAllowedReports('Manager'), [
+    'sales',
+    'best_sellers',
+    'stock',
+    'valuation',
+    'purchases',
+    'supplier_performance',
+    'gross_profit',
+  ]);
+  assert.deepEqual(getAllowedReports('Cashier'), ['sales']);
+  assert.deepEqual(getAllowedReports('Storekeeper'), ['stock']);
+  assert.deepEqual(getAllowedReports('Procurement officer'), ['purchases', 'supplier_performance']);
+});
+

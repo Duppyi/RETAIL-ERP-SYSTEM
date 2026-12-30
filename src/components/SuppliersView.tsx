@@ -136,7 +136,7 @@ export function SuppliersView({
 
   const filtered = suppliers.filter((s) => {
     const q = search.trim().toLowerCase();
-    return !q || `${s.name} ${s.contactName ?? ''} ${s.email ?? ''}`.toLowerCase().includes(q);
+    return !q || `${s.id} ${s.name} ${s.contactName ?? ''} ${s.email ?? ''}`.toLowerCase().includes(q);
   });
 
   return (

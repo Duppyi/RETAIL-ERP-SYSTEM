@@ -171,7 +171,7 @@ export function SalesHistoryView({
 
   const filteredSales = sales.filter((s) => {
     const q = search.trim().toLowerCase();
-    return !q || `${s.receiptNo} ${s.cashierName}`.toLowerCase().includes(q);
+    return !q || `${s.id} ${s.receiptNo} ${s.cashierName}`.toLowerCase().includes(q);
   });
 
   const myOpenSession = sessions.find((s) => s.status === 'open' && s.userId === user.id);
