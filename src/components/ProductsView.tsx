@@ -213,7 +213,7 @@ export function ProductsView({
 
   const handleExport = () => {
     exportToCsv(
-      'meridian-products.csv',
+      'retail-erp-products.csv',
       ['Code', 'Name', 'Category', 'Unit', ...(canSeeCost ? ['Cost Price'] : []), 'Selling Price', 'On Hand', 'Reorder Level', 'Status'],
       filtered.map((p) => [
         p.code,

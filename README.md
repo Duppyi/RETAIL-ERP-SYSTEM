@@ -1,4 +1,4 @@
-# Meridian Retail ERP
+# IS GP-9 End Year Project / Retail ERP
 
 An integrated sales, POS, inventory, supplier, procurement, goods receiving, and operational reporting system for small and medium-sized retail businesses.
 

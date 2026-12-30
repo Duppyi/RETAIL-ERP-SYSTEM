@@ -49,8 +49,8 @@ export function LoginScreen({
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Clean 3-zone minimal header */}
       <header className="flex items-center justify-between gap-8 px-6 lg:px-12 py-4 bg-white border-b border-slate-200">
-        <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          Meridian Retail
+        <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 min-w-0 leading-tight">
+          IS GP-9 End Year Project / Retail ERP
         </span>
         <span className="hidden sm:inline text-xs text-slate-500 whitespace-nowrap shrink-0">
           Sales · Inventory · Procurement
@@ -157,7 +157,7 @@ export function LoginScreen({
       </main>
 
       <footer className="px-6 lg:px-12 py-4 border-t border-slate-200 bg-white text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
-        <span>Meridian Retail ERP</span>
+        <span>IS GP-9 End Year Project / Retail ERP</span>
         <span>Five roles · Atomic PostgreSQL ledger · Audit ready</span>
       </footer>
     </div>

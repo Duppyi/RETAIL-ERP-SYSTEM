@@ -143,7 +143,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Loading Meridian Retail…
+        Loading IS GP-9 End Year Project / Retail ERP…
       </div>
     );
   }
@@ -206,8 +206,8 @@ export default function App() {
         }`}
       >
         <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 shrink-0">
-          <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
-            Meridian Retail
+          <span className="text-xs font-bold tracking-tight text-slate-900 leading-tight">
+            IS GP-9 End Year Project / Retail ERP
           </span>
           <button
             type="button"

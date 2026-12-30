@@ -14,7 +14,7 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   await auth.authStateReady();
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('You must be signed in to access Meridian Retail ERP.');
+    throw new Error('You must be signed in to access IS GP-9 End Year Project / Retail ERP.');
   }
   const token = await user.getIdToken();
   const headers = new Headers(init.headers);

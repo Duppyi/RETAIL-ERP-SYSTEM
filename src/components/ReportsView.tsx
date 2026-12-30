@@ -93,7 +93,7 @@ export function ReportsView({ user, currency }: { user: AppUser; currency: strin
 
   const handleExport = () => {
     exportToCsv(
-      `meridian-${reportType}-${from}-to-${to}.csv`,
+      `retail-erp-${reportType}-${from}-to-${to}.csv`,
       columns.map(labelOf),
       rows.map((r) => columns.map((c) => (r[c] === null || r[c] === undefined ? '' : String(r[c])))),
     );

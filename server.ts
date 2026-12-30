@@ -54,7 +54,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Meridian Retail ERP running on http://0.0.0.0:${PORT}`);
+    console.log(`IS GP-9 End Year Project / Retail ERP running on http://0.0.0.0:${PORT}`);
   });
 }
 
