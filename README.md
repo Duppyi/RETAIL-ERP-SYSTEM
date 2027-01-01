@@ -48,7 +48,18 @@ Required variables:
 | `SQL_ADMIN_USER` | Admin user for schema pushes (`db:push`) |
 | `SQL_ADMIN_PASSWORD` | Admin password for schema pushes (`db:push`) |
 
-Update `firebase-applet-config.json` with your own Firebase Web App configuration if deploying outside AI Studio.
+Firebase is used **for Authentication only** (all ERP data is stored in PostgreSQL; no Firestore database or service account private key is required). To use your own Firebase project, either update `firebase-applet-config.json` or set these environment variables (they override the JSON file):
+
+- `FIREBASE_PROJECT_ID` (server ID token verification; defaults to `VITE_FIREBASE_PROJECT_ID` if omitted)
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET` (optional)
+- `VITE_FIREBASE_MESSAGING_SENDER_ID` (optional)
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_MEASUREMENT_ID` (optional)
+
+If you switch an existing PostgreSQL database to a different Firebase project, clear the old `uid` values (`UPDATE users SET uid = NULL;`) so existing staff emails can re-link to their new Firebase UIDs on their next Google Sign-In.
 
 ### Install, Push Schema, and Run
 

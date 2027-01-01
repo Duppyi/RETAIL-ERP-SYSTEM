@@ -1,6 +1,30 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import defaultFirebaseConfig from '../../firebase-applet-config.json';
+
+const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
+const envAuthDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
+const envProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
+const envAppId = import.meta.env.VITE_FIREBASE_APP_ID?.trim();
+const hasCustomEnvConfig = Boolean(envApiKey || envAuthDomain || envProjectId || envAppId);
+
+if (hasCustomEnvConfig && (!envApiKey || !envAuthDomain || !envProjectId || !envAppId)) {
+  throw new Error(
+    'Incomplete custom Firebase configuration. Set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, and VITE_FIREBASE_APP_ID.',
+  );
+}
+
+const firebaseConfig = hasCustomEnvConfig
+  ? {
+      apiKey: envApiKey!,
+      authDomain: envAuthDomain!,
+      projectId: envProjectId!,
+      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || undefined,
+      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || undefined,
+      appId: envAppId!,
+      measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID?.trim() || undefined,
+    }
+  : defaultFirebaseConfig;
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
